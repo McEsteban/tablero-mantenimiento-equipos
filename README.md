@@ -10,6 +10,8 @@ Lee directamente el reporte en Excel que exporta el sistema de mantenimiento.
 ![pandas](https://img.shields.io/badge/pandas-2-150458?logo=pandas&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-gráficos%20interactivos-3F4F75?logo=plotly&logoColor=white)
 
+<p align="center"><img src="docs/tablero.png" width="900" alt="Resumen general con datos ficticios"></p>
+
 > Los datos incluidos son **100 % ficticios** y se generan con `data/generar_datos_demo.py`.
 > Ningún equipo, planta ni persona corresponde a la realidad.
 
