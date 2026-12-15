@@ -1,0 +1,21 @@
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tablero:
+    name: El tablero carga y todas sus opciones funcionan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Los datos de demostración se regeneran igual
+        run: |
+          python data/generar_datos_demo.py
+          git diff --stat
+      - run: pytest -q

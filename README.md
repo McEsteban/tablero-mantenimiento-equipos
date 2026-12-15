@@ -4,6 +4,7 @@ Tablero interactivo para la gestión del mantenimiento industrial: órdenes prev
 **tiempos de parada**, costos, cumplimiento de la programación y **frecuencia de fallas por equipo** (MTBF).
 Lee directamente el reporte en Excel que exporta el sistema de mantenimiento.
 
+[![Pruebas](https://github.com/McEsteban/tablero-mantenimiento-equipos/actions/workflows/pruebas.yml/badge.svg)](https://github.com/McEsteban/tablero-mantenimiento-equipos/actions/workflows/pruebas.yml)
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.50+-FF4B4B?logo=streamlit&logoColor=white)
 ![pandas](https://img.shields.io/badge/pandas-2-150458?logo=pandas&logoColor=white)
