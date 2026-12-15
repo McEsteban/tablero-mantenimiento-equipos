@@ -1,5 +1,5 @@
-"""Prueba de humo: el tablero carga con los datos de demostración y todas sus opciones funcionan sin errores.
-Uso:  pytest -q"""
+"""Smoke test: the dashboard loads with the demo data and every option works without errors.
+Usage:  pytest -q"""
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest

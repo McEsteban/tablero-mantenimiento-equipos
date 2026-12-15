@@ -1,64 +1,66 @@
-# Tablero de Mantenimiento de Equipos
+# Equipment Maintenance Dashboard
 
-Tablero interactivo para la gestión del mantenimiento industrial: órdenes preventivas y correctivas,
-**tiempos de parada**, costos, cumplimiento de la programación y **frecuencia de fallas por equipo** (MTBF).
-Lee directamente el reporte en Excel que exporta el sistema de mantenimiento.
+Interactive dashboard for industrial maintenance management: preventive and corrective work orders,
+**downtime**, costs, schedule compliance and **failure frequency by equipment** (MTBF).
+It reads the Excel report exported by the maintenance management system directly.
 
-[![Pruebas](https://github.com/McEsteban/tablero-mantenimiento-equipos/actions/workflows/pruebas.yml/badge.svg)](https://github.com/McEsteban/tablero-mantenimiento-equipos/actions/workflows/pruebas.yml)
+[![Tests](https://github.com/McEsteban/tablero-mantenimiento-equipos/actions/workflows/pruebas.yml/badge.svg)](https://github.com/McEsteban/tablero-mantenimiento-equipos/actions/workflows/pruebas.yml)
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.50+-FF4B4B?logo=streamlit&logoColor=white)
 ![pandas](https://img.shields.io/badge/pandas-2-150458?logo=pandas&logoColor=white)
-![Plotly](https://img.shields.io/badge/Plotly-gráficos%20interactivos-3F4F75?logo=plotly&logoColor=white)
+![Plotly](https://img.shields.io/badge/Plotly-interactive%20charts-3F4F75?logo=plotly&logoColor=white)
 
-<p align="center"><img src="docs/tablero.png" width="900" alt="Resumen general con datos ficticios"></p>
+<p align="center"><img src="docs/tablero.png" width="900" alt="Overview with fictitious data"></p>
 
-> Los datos incluidos son **100 % ficticios** y se generan con `data/generar_datos_demo.py`.
-> Ningún equipo, planta ni persona corresponde a la realidad.
+> The included data is **100% fictitious** and is generated with `data/generar_datos_demo.py`.
+> No equipment, plant or person corresponds to reality.
 
 ---
 
-## Qué muestra
+## What it shows
 
-| Sección | Contenido |
+| Section | Content |
 |---|---|
-| **Resumen general** | Total de órdenes, aprobadas, ejecutadas sin aprobar y vencidas · órdenes por estado, tipo de mantenimiento, centro de trabajo y tipo de activo · tendencia de los últimos 12 meses. |
-| **Paradas y costos** | Horas y días de parada, costo total y promedio · distribución de tiempos · top 10 equipos con más parada · órdenes con costo. |
-| **Por tipo de mantenimiento** | Estados, equipos más intervenidos, tiempos y costos de un tipo elegido. |
-| **Por equipo** | Historial completo de órdenes de un equipo · **días promedio entre fallas** · preventivos y verificaciones. |
-| **Datos** | Tabla completa filtrada con descarga en CSV. |
+| **Overview** | Total, approved, executed-not-approved and overdue orders · orders by status, maintenance type, work center and asset type · trend over the last 12 months. |
+| **Downtime and costs** | Downtime hours and days, total and average cost · time distribution · top 10 equipment by downtime · schedule compliance · orders with a cost. |
+| **By maintenance type** | Statuses, most serviced equipment, times and costs for a chosen type. |
+| **By equipment** | Full order history for a piece of equipment. |
+| **Failure frequency** | Equipment with the most failures · **average days between failures** · corrective and preventive history per equipment. |
+| **Data** | Full filtered table with CSV download. |
 
-### Cómo trata los datos
-- El reporte trae **varias filas por orden** (una por actividad): el tablero las agrupa en una sola orden.
-- Los tiempos de parada y costos se calculan por defecto **solo con órdenes realmente ejecutadas**
-  (Aprobado / Ejecutado sin aprobar); una casilla permite incluirlas todas.
-- Se descartan fechas fuera de rango (por ejemplo, años mal digitados) antes de calcular duraciones y desviaciones.
+### How it handles the data
+- The report has **several rows per order** (one per activity): the dashboard groups them into a single order.
+- Downtime and costs are computed by default **only with orders that were actually executed**
+  (Approved / Executed, not approved); a checkbox lets you include all of them.
+- Out-of-range dates (for example, mistyped years) are discarded before computing durations and deviations.
 
 ---
 
-## Cómo ejecutarlo
+## How to run it
 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate                 # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-streamlit run app/app.py               # abre http://localhost:8501
+streamlit run app/app.py               # opens http://localhost:8501
 ```
 
-El repositorio ya trae `data/mantenimiento_demo.xlsx`. Para generar otro juego de datos ficticios:
+The repository already includes `data/mantenimiento_demo.xlsx`. To generate another fictitious dataset:
 ```bash
 python data/generar_datos_demo.py --ordenes 6000 --semilla 7
 ```
 
-### Usarlo con datos reales
-Coloque el reporte exportado (`.xls` o `.xlsx`, título en la fila 1 y encabezados en la fila 3) en `data/`.
-El tablero toma **el archivo más reciente** y se refresca cada 15 minutos (o con «🔄 Actualizar ahora»).
-El `.gitignore` impide subir a Git cualquier Excel de `data/` que no sea el de demostración.
+### Using it with real data
+Put the exported report (`.xls` or `.xlsx`, title in row 1 and headers in row 3) in `data/`. Reports from the original
+Spanish-language system are accepted as they are: headers, statuses and maintenance types are mapped to English on load.
+The dashboard picks **the most recent file** and refreshes every 15 minutes (or with "🔄 Refresh now").
+The `.gitignore` prevents committing any Excel file in `data/` other than the demo one.
 
-## Pruebas
+## Tests
 ```bash
-pytest -q        # carga el tablero sin navegador y recorre todas sus opciones buscando errores
+pytest -q        # loads the dashboard headlessly and goes through every option looking for errors
 ```
 
 ---
 
-*Autor: Esteban Mayorga Castro*
+*Author: Esteban Mayorga Castro*

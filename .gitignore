@@ -2,7 +2,7 @@ __pycache__/
 .venv/
 venv/
 .streamlit/secrets.toml
-# Los datos reales NUNCA se suben: solo el archivo de demostración generado
+# Real data is NEVER committed: only the generated demo file
 data/*.xls
 data/*.xlsx
 !data/*_demo.xlsx

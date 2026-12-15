@@ -1,11 +1,11 @@
 """
-Tablero de Mantenimiento de Equipos
+Equipment Maintenance Dashboard
 ------------------------------------------------
-Cómo usarlo:
-1. Coloca el archivo Excel (.xls o .xlsx) más reciente en ../data/
-2. Instala dependencias:
+How to use it:
+1. Put the most recent Excel file (.xls or .xlsx) in ../data/
+2. Install dependencies:
        pip install streamlit pandas plotly openpyxl xlrd
-3. Corre la app:
+3. Run the app:
        streamlit run app.py
 """
 
@@ -15,30 +15,83 @@ import plotly.express as px
 from pathlib import Path
 from datetime import datetime
 
-# ---------- CONFIGURACIÓN ----------
+# ---------- CONFIGURATION ----------
 CARPETA_DATOS = Path(__file__).parent.parent / "data"
 REFRESH_MINUTOS = 15
 
 ESTADOS_EJECUTADOS = [
-    "Aprobado",
-    "Aprobado (Ejecutado fuera de la programación)",
-    "Ejecutado sin aprobar",
-    "Ejecutado sin aprobar (Ejecutado fuera de la programación)",
+    "Approved",
+    "Approved (executed off schedule)",
+    "Executed, not approved",
+    "Executed, not approved (executed off schedule)",
 ]
 
 COLS_ORDEN = [
-    "Código", "Equipo", "Tipo", "Centros de trabajo", "Proceso", "Propietario",
-    "Nombre del mantenimiento", "Tipo de Mantenimiento", "Fecha programada de inicio",
-    "Fecha programada de fin", "Estado", "Fecha real de inicio", "Fecha real de fin",
-    "Tiempo de parada en días", "Tiempo de parada en horas", "Costo", "Recibido por",
-    "Fecha de Recepción", "Generó Residuos", "Aprobado", "Hito Mantenimiento",
-    "Responsable de gestión de residuos",
+    "Code", "Equipment", "Asset type", "Work centers", "Process", "Owner",
+    "Maintenance name", "Maintenance type", "Scheduled start",
+    "Scheduled end", "Status", "Actual start", "Actual end",
+    "Downtime (days)", "Downtime (hours)", "Cost", "Received by",
+    "Reception date", "Generated waste", "Approved", "Maintenance milestone",
+    "Waste management owner",
 ]
 
-st.set_page_config(page_title="Tablero de Mantenimiento de Equipos", layout="wide", page_icon="🔧")
+# Exports from the original (Spanish-language) system are renamed to the English column names on load
+SPANISH_HEADERS = {
+    'Código': 'Code',
+    'Equipo': 'Equipment',
+    'Tipo': 'Asset type',
+    'Centros de trabajo': 'Work centers',
+    'Proceso': 'Process',
+    'Propietario': 'Owner',
+    'Nombre del mantenimiento': 'Maintenance name',
+    'Tipo de Mantenimiento': 'Maintenance type',
+    'Fecha programada de inicio': 'Scheduled start',
+    'Fecha programada de fin': 'Scheduled end',
+    'Estado': 'Status',
+    'Fecha real de inicio': 'Actual start',
+    'Fecha real de fin': 'Actual end',
+    'Tiempo de parada en días': 'Downtime (days)',
+    'Tiempo de parada en horas': 'Downtime (hours)',
+    'Costo': 'Cost',
+    'Recibido por': 'Received by',
+    'Fecha de Recepción': 'Reception date',
+    'Generó Residuos': 'Generated waste',
+    'Aprobado': 'Approved',
+    'Hito Mantenimiento': 'Maintenance milestone',
+    'Responsable de gestión de residuos': 'Waste management owner',
+    'Actividad': 'Activity',
+    'Responsable': 'Assignee',
+    'Resultado': 'Result',
+    'Otros resultados': 'Other results',
+}
+
+# ...and their status / maintenance type values are translated too, so the filters and KPIs keep working
+SPANISH_VALUES = {
+    'Status': {
+        'Aprobado': 'Approved',
+        'Aprobado (Ejecutado fuera de la programación)': 'Approved (executed off schedule)',
+        'Ejecutado sin aprobar': 'Executed, not approved',
+        'Ejecutado sin aprobar (Ejecutado fuera de la programación)': 'Executed, not approved (executed off schedule)',
+        'Vencido': 'Overdue',
+        'Programado': 'Scheduled',
+    },
+    'Maintenance type': {
+        'Mantenimiento Preventivo Planificado': 'Planned preventive maintenance',
+        'Mantenimiento Correctivo Electromecanico': 'Electromechanical corrective maintenance',
+        'Mantenimiento Instalación': 'Installation maintenance',
+        'Verificación': 'Verification',
+        'Mantenimiento Preventivo Paleativo': 'Palliative preventive maintenance',
+        'Mantenimiento Correctivo Operativo': 'Operational corrective maintenance',
+        'Mantenimiento Correctivo Suministro': 'Supply corrective maintenance',
+        'Reparación Temporal': 'Temporary repair',
+        'Calibración': 'Calibration',
+    },
+}
+
+st.set_page_config(page_title="Equipment Maintenance Dashboard", layout="wide", page_icon="🔧")
 
 
-# ---------- CARGA DE DATOS ----------
+# ---------- DATA LOADING ----------
 @st.cache_data(ttl=REFRESH_MINUTOS * 60)
 def cargar_datos():
     archivos = list(CARPETA_DATOS.glob("*.xls")) + list(CARPETA_DATOS.glob("*.xlsx"))
@@ -47,23 +100,25 @@ def cargar_datos():
 
     archivo_mas_nuevo = max(archivos, key=lambda f: f.stat().st_mtime)
     df = pd.read_excel(archivo_mas_nuevo, header=2)
+    df = df.rename(columns=SPANISH_HEADERS)
+    df = df.replace({c: m for c, m in SPANISH_VALUES.items() if c in df.columns})
 
     cols_presentes = [c for c in COLS_ORDEN if c in df.columns]
 
-    df["id_orden"] = df["Código"].notna().cumsum()
+    df["id_orden"] = df["Code"].notna().cumsum()
     df[cols_presentes] = df[cols_presentes].ffill()
 
     ordenes = df.drop_duplicates(subset=["id_orden"], keep="first").copy()
     ordenes = ordenes[cols_presentes].reset_index(drop=True)
 
-    # Fechas
-    for col in ["Fecha programada de inicio", "Fecha programada de fin",
-                "Fecha real de inicio", "Fecha real de fin", "Fecha de Recepción"]:
+    # Dates
+    for col in ["Scheduled start", "Scheduled end",
+                "Actual start", "Actual end", "Reception date"]:
         if col in ordenes.columns:
             ordenes[col] = pd.to_datetime(ordenes[col], errors="coerce", format="mixed")
 
-    # Numéricos
-    for col in ["Tiempo de parada en días", "Tiempo de parada en horas", "Costo"]:
+    # Numeric columns
+    for col in ["Downtime (days)", "Downtime (hours)", "Cost"]:
         if col in ordenes.columns:
             ordenes[col] = pd.to_numeric(ordenes[col], errors="coerce")
 
@@ -72,64 +127,64 @@ def cargar_datos():
     def fecha_valida(serie):
         return serie.where(serie.dt.year.between(ANIO_MIN, ANIO_MAX))
 
-    if {"Fecha programada de inicio", "Fecha programada de fin"}.issubset(ordenes.columns):
-        fpi = fecha_valida(ordenes["Fecha programada de inicio"])
-        fpf = fecha_valida(ordenes["Fecha programada de fin"])
-        ordenes["Duración programada (días)"] = (fpf - fpi).dt.days
-        ordenes["Duración teórica de paro (horas)"] = ordenes["Duración programada (días)"] * 24
+    if {"Scheduled start", "Scheduled end"}.issubset(ordenes.columns):
+        fpi = fecha_valida(ordenes["Scheduled start"])
+        fpf = fecha_valida(ordenes["Scheduled end"])
+        ordenes["Scheduled duration (days)"] = (fpf - fpi).dt.days
+        ordenes["Planned downtime (hours)"] = ordenes["Scheduled duration (days)"] * 24
 
-    if {"Fecha real de inicio", "Fecha real de fin"}.issubset(ordenes.columns):
-        fri = fecha_valida(ordenes["Fecha real de inicio"])
-        frf = fecha_valida(ordenes["Fecha real de fin"])
+    if {"Actual start", "Actual end"}.issubset(ordenes.columns):
+        fri = fecha_valida(ordenes["Actual start"])
+        frf = fecha_valida(ordenes["Actual end"])
         duracion_real = (frf - fri).dt.days
-        ordenes["Duración real (días)"] = duracion_real.where(duracion_real >= 0)
+        ordenes["Actual duration (days)"] = duracion_real.where(duracion_real >= 0)
 
-    if {"Fecha programada de inicio", "Fecha real de inicio"}.issubset(ordenes.columns):
-        ordenes["Desviación inicio (días)"] = (fri - fpi).dt.days
-    if {"Fecha programada de fin", "Fecha real de fin"}.issubset(ordenes.columns):
-        ordenes["Desviación fin (días)"] = (frf - fpf).dt.days
+    if {"Scheduled start", "Actual start"}.issubset(ordenes.columns):
+        ordenes["Start deviation (days)"] = (fri - fpi).dt.days
+    if {"Scheduled end", "Actual end"}.issubset(ordenes.columns):
+        ordenes["End deviation (days)"] = (frf - fpf).dt.days
 
-    if "Estado" in ordenes.columns:
-        ordenes["Ejecutado"] = ordenes["Estado"].isin(ESTADOS_EJECUTADOS)
+    if "Status" in ordenes.columns:
+        ordenes["Executed"] = ordenes["Status"].isin(ESTADOS_EJECUTADOS)
 
-    if "Fecha programada de inicio" in ordenes.columns:
-        ordenes["Año-Mes"] = ordenes["Fecha programada de inicio"].dt.to_period("M").astype(str)
+    if "Scheduled start" in ordenes.columns:
+        ordenes["Year-Month"] = ordenes["Scheduled start"].dt.to_period("M").astype(str)
 
     return ordenes, archivo_mas_nuevo.name
 
 
 df, nombre_archivo = cargar_datos()
 
-# ---------- ENCABEZADO ----------
-st.title("🔧 Tablero de Mantenimiento de Equipos")
+# ---------- HEADER ----------
+st.title("🔧 Equipment Maintenance Dashboard")
 
 col_info, col_btn = st.columns([4, 1])
 with col_info:
     if nombre_archivo:
         st.caption(
-            f"Archivo actual: **{nombre_archivo}** · "
-            f"Última carga: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} "
-            f"(se refresca cada {REFRESH_MINUTOS} min)"
+            f"Current file: **{nombre_archivo}** · "
+            f"Last loaded: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} "
+            f"(refreshes every {REFRESH_MINUTOS} min)"
         )
 with col_btn:
-    if st.button("🔄 Actualizar ahora"):
+    if st.button("🔄 Refresh now"):
         st.cache_data.clear()
         st.rerun()
 
 if df.empty:
-    st.warning(f"No se encontró ningún archivo Excel en `{CARPETA_DATOS}`. Coloca uno ahí y recarga.")
+    st.warning(f"No Excel file was found in `{CARPETA_DATOS}`. Put one there and reload.")
     st.stop()
 
 st.info(
-    "ℹ️ **Sobre 'Fecha real de inicio':** en el archivo fuente casi siempre trae un valor, "
-    "incluso en órdenes Vencidas o Programadas. Por eso los tiempos de parada y costos de "
-    "este panel se calculan solo sobre órdenes con estado **ejecutado** (Aprobado o "
-    "Ejecutado sin aprobar), salvo que actives la opción de incluir todas.",
+    "ℹ️ **About 'Actual start':** the source file almost always has a value, "
+    "even for Overdue or Scheduled orders. That is why downtime and costs in "
+    "this panel are computed only on orders with an **executed** status (Approved or "
+    "Executed, not approved), unless you turn on the option to include all of them.",
     icon="ℹ️",
 )
 
-# ---------- FILTROS (barra lateral) ----------
-st.sidebar.header("Filtros")
+# ---------- FILTERS (sidebar) ----------
+st.sidebar.header("Filters")
 
 def filtro_multiselect(col_nombre, etiqueta):
     if col_nombre in df.columns:
@@ -138,38 +193,38 @@ def filtro_multiselect(col_nombre, etiqueta):
         return seleccion
     return None
 
-f_centro = filtro_multiselect("Centros de trabajo", "Centro de trabajo")
-f_tipo = filtro_multiselect("Tipo", "Tipo de activo")
-f_tipo_mant = filtro_multiselect("Tipo de Mantenimiento", "Tipo de Mantenimiento")
-f_estado = filtro_multiselect("Estado", "Estado")
+f_centro = filtro_multiselect("Work centers", "Work center")
+f_tipo = filtro_multiselect("Asset type", "Asset type")
+f_tipo_mant = filtro_multiselect("Maintenance type", "Maintenance type")
+f_estado = filtro_multiselect("Status", "Status")
 
-# Filtro de fechas amigable mediante Presets
+# Friendly date filter with presets
 rango = None
-if "Fecha programada de inicio" in df.columns and not df["Fecha programada de inicio"].dropna().empty:
+if "Scheduled start" in df.columns and not df["Scheduled start"].dropna().empty:
     st.sidebar.markdown("---")
-    st.sidebar.subheader("📅 Período Programado")
+    st.sidebar.subheader("📅 Scheduled period")
     
-    fecha_min = df["Fecha programada de inicio"].min().date()
-    fecha_max = df["Fecha programada de inicio"].max().date()
+    fecha_min = df["Scheduled start"].min().date()
+    fecha_max = df["Scheduled start"].max().date()
     
     opcion_fecha = st.sidebar.radio(
-        "Seleccionar rango:",
-        ["Todo el historial", "Últimos 3 meses", "Últimos 6 meses", "Año 2026", "Año 2025", "Personalizado"],
+        "Select range:",
+        ["Full history", "Last 3 months", "Last 6 months", "Year 2026", "Year 2025", "Custom"],
         index=0
     )
     
     hoy = fecha_max
-    if opcion_fecha == "Últimos 3 meses":
+    if opcion_fecha == "Last 3 months":
         rango = (hoy - pd.DateOffset(months=3)).date(), hoy
-    elif opcion_fecha == "Últimos 6 meses":
+    elif opcion_fecha == "Last 6 months":
         rango = (hoy - pd.DateOffset(months=6)).date(), hoy
-    elif opcion_fecha == "Año 2026":
+    elif opcion_fecha == "Year 2026":
         rango = pd.to_datetime("2026-01-01").date(), pd.to_datetime("2026-12-31").date()
-    elif opcion_fecha == "Año 2025":
+    elif opcion_fecha == "Year 2025":
         rango = pd.to_datetime("2025-01-01").date(), pd.to_datetime("2025-12-31").date()
-    elif opcion_fecha == "Personalizado":
+    elif opcion_fecha == "Custom":
         rango = st.sidebar.date_input(
-            "Rango exacto",
+            "Exact range",
             value=(fecha_min, fecha_max),
             min_value=fecha_min,
             max_value=fecha_max
@@ -179,228 +234,228 @@ if "Fecha programada de inicio" in df.columns and not df["Fecha programada de in
 
 df_f = df.copy()
 if f_centro:
-    df_f = df_f[df_f["Centros de trabajo"].isin(f_centro)]
+    df_f = df_f[df_f["Work centers"].isin(f_centro)]
 if f_tipo:
-    df_f = df_f[df_f["Tipo"].isin(f_tipo)]
+    df_f = df_f[df_f["Asset type"].isin(f_tipo)]
 if f_tipo_mant:
-    df_f = df_f[df_f["Tipo de Mantenimiento"].isin(f_tipo_mant)]
+    df_f = df_f[df_f["Maintenance type"].isin(f_tipo_mant)]
 if f_estado:
-    df_f = df_f[df_f["Estado"].isin(f_estado)]
+    df_f = df_f[df_f["Status"].isin(f_estado)]
 if rango is not None and isinstance(rango, (list, tuple)) and len(rango) == 2:
     df_f = df_f[
-        (df_f["Fecha programada de inicio"].dt.date >= rango[0]) &
-        (df_f["Fecha programada de inicio"].dt.date <= rango[1])
+        (df_f["Scheduled start"].dt.date >= rango[0]) &
+        (df_f["Scheduled start"].dt.date <= rango[1])
     ]
 
-st.sidebar.markdown(f"**{len(df_f):,}** órdenes filtradas (de {len(df):,} totales)")
+st.sidebar.markdown(f"**{len(df_f):,}** filtered orders (out of {len(df):,} total)")
 
-# ---------- PESTAÑAS ----------
+# ---------- TABS ----------
 tab_resumen, tab_paradas, tab_tipo, tab_equipo, tab_fallos, tab_datos = st.tabs(
-    ["📊 Resumen general", "⏱️💰 Paradas y costos", "🛠️ Por Tipo de Mantenimiento",
-     "⚙️ Por Equipo", "🚨 Frecuencia de Fallos", "🗂️ Datos"]
+    ["📊 Overview", "⏱️💰 Downtime and costs", "🛠️ By maintenance type",
+     "⚙️ By equipment", "🚨 Failure frequency", "🗂️ Data"]
 )
 
-# ===== TAB 1: RESUMEN GENERAL =====
+# ===== TAB 1: OVERVIEW =====
 with tab_resumen:
     total = len(df_f)
-    aprobadas = df_f["Estado"].isin(["Aprobado", "Aprobado (Ejecutado fuera de la programación)"]).sum()
-    vencidas = (df_f["Estado"] == "Vencido").sum()
-    sin_aprobar = df_f["Estado"].isin(
-        ["Ejecutado sin aprobar", "Ejecutado sin aprobar (Ejecutado fuera de la programación)"]
+    aprobadas = df_f["Status"].isin(["Approved", "Approved (executed off schedule)"]).sum()
+    vencidas = (df_f["Status"] == "Overdue").sum()
+    sin_aprobar = df_f["Status"].isin(
+        ["Executed, not approved", "Executed, not approved (executed off schedule)"]
     ).sum()
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Total de órdenes", f"{total:,}")
-    c2.metric("Aprobadas", f"{aprobadas:,}", f"{aprobadas/total*100:.0f}%" if total else None)
-    c3.metric("Ejecutadas sin aprobar", f"{sin_aprobar:,}")
-    c4.metric("Vencidas", f"{vencidas:,}")
+    c1.metric("Total orders", f"{total:,}")
+    c2.metric("Approved", f"{aprobadas:,}", f"{aprobadas/total*100:.0f}%" if total else None)
+    c3.metric("Executed, not approved", f"{sin_aprobar:,}")
+    c4.metric("Overdue", f"{vencidas:,}")
 
     col1, col2 = st.columns(2)
     with col1:
-        conteo = df_f["Estado"].value_counts().reset_index()
-        conteo.columns = ["Estado", "Órdenes"]
-        fig = px.bar(conteo, x="Órdenes", y="Estado", orientation="h", title="Órdenes por Estado", text="Órdenes")
+        conteo = df_f["Status"].value_counts().reset_index()
+        conteo.columns = ["Status", "Orders"]
+        fig = px.bar(conteo, x="Orders", y="Status", orientation="h", title="Orders by status", text="Orders")
         fig.update_yaxes(categoryorder="total ascending")
         st.plotly_chart(fig, width="stretch")
     with col2:
-        conteo = df_f["Tipo de Mantenimiento"].value_counts().reset_index()
-        conteo.columns = ["Tipo de Mantenimiento", "Órdenes"]
-        fig = px.bar(conteo, x="Órdenes", y="Tipo de Mantenimiento", orientation="h",
-                     title="Órdenes por Tipo de Mantenimiento", text="Órdenes")
+        conteo = df_f["Maintenance type"].value_counts().reset_index()
+        conteo.columns = ["Maintenance type", "Orders"]
+        fig = px.bar(conteo, x="Orders", y="Maintenance type", orientation="h",
+                     title="Orders by maintenance type", text="Orders")
         fig.update_yaxes(categoryorder="total ascending")
         st.plotly_chart(fig, width="stretch")
 
-    MESES_ES = {1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May", 6: "Jun",
-                7: "Jul", 8: "Ago", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dic"}
-    if df_f["Fecha programada de inicio"].notna().any():
-        max_periodo = df_f["Fecha programada de inicio"].max().to_period("M")
+    MESES_ES = {1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "May", 6: "Jun",
+                7: "Jul", 8: "Aug", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dec"}
+    if df_f["Scheduled start"].notna().any():
+        max_periodo = df_f["Scheduled start"].max().to_period("M")
         ventana_12m = pd.period_range(end=max_periodo, periods=12, freq="M")
         conteo_periodo = (
-            df_f[df_f["Fecha programada de inicio"].dt.to_period("M").isin(ventana_12m)]
-            .groupby(df_f["Fecha programada de inicio"].dt.to_period("M")).size()
+            df_f[df_f["Scheduled start"].dt.to_period("M").isin(ventana_12m)]
+            .groupby(df_f["Scheduled start"].dt.to_period("M")).size()
             .reindex(ventana_12m, fill_value=0)
         )
         tendencia = pd.DataFrame({
-            "Mes": [f"{MESES_ES[p.month]} {p.year}" for p in ventana_12m],
-            "Órdenes": conteo_periodo.values,
+            "Month": [f"{MESES_ES[p.month]} {p.year}" for p in ventana_12m],
+            "Orders": conteo_periodo.values,
         })
-        fig = px.line(tendencia, x="Mes", y="Órdenes", markers=True,
-                     title="Órdenes programadas por mes (últimos 12 meses)")
+        fig = px.line(tendencia, x="Month", y="Orders", markers=True,
+                     title="Scheduled orders per month (last 12 months)")
         st.plotly_chart(fig, width="stretch")
 
     col3, col4 = st.columns(2)
     with col3:
-        conteo = df_f["Centros de trabajo"].value_counts().reset_index()
-        conteo.columns = ["Centro de trabajo", "Órdenes"]
-        fig = px.bar(conteo, x="Centro de trabajo", y="Órdenes", title="Órdenes por Centro de trabajo", text="Órdenes")
+        conteo = df_f["Work centers"].value_counts().reset_index()
+        conteo.columns = ["Work center", "Orders"]
+        fig = px.bar(conteo, x="Work center", y="Orders", title="Orders by work center", text="Orders")
         st.plotly_chart(fig, width="stretch")
     with col4:
-        conteo = df_f["Tipo"].value_counts().reset_index()
-        conteo.columns = ["Tipo de activo", "Órdenes"]
-        fig = px.pie(conteo, names="Tipo de activo", values="Órdenes", hole=0.4, title="Órdenes por Tipo de activo")
+        conteo = df_f["Asset type"].value_counts().reset_index()
+        conteo.columns = ["Asset type", "Orders"]
+        fig = px.pie(conteo, names="Asset type", values="Orders", hole=0.4, title="Orders by asset type")
         st.plotly_chart(fig, width="stretch")
 
-# ===== TAB 2: PARADAS Y COSTOS =====
+# ===== TAB 2: DOWNTIME AND COSTS =====
 with tab_paradas:
-    st.subheader("⏱️ Tiempos de parada y 💰 costos")
+    st.subheader("⏱️ Downtime and 💰 costs")
 
     solo_ejecutados = st.checkbox(
-        "Calcular solo con órdenes realmente ejecutadas (recomendado)", value=True,
-        help="Excluye Vencidas y Programadas, donde 'Fecha real de inicio' no refleja una ejecución real.",
+        "Compute only with orders that were actually executed (recommended)", value=True,
+        help="Excludes Overdue and Scheduled orders, where 'Actual start' does not reflect a real execution.",
     )
-    base = df_f[df_f["Ejecutado"]] if solo_ejecutados else df_f
+    base = df_f[df_f["Executed"]] if solo_ejecutados else df_f
 
-    tiene_costo = (base["Costo"].fillna(0) > 0).sum()
+    tiene_costo = (base["Cost"].fillna(0) > 0).sum()
     st.caption(
-        f"De {len(base):,} órdenes en esta vista, solo **{tiene_costo:,}** tienen un costo mayor a 0 "
-        "registrado — la mayoría de las órdenes no traen costo capturado en el sistema."
+        f"Of {len(base):,} orders in this view, only **{tiene_costo:,}** have a recorded cost "
+        "above 0 — most orders have no cost captured in the system."
     )
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Promedio parada (horas)", f"{base['Tiempo de parada en horas'].mean():.1f}"
-              if base["Tiempo de parada en horas"].notna().any() else "N/D")
-    c2.metric("Promedio parada (días)", f"{base['Tiempo de parada en días'].mean():.1f}"
-              if base["Tiempo de parada en días"].notna().any() else "N/D")
-    c3.metric("Costo total registrado", f"${base['Costo'].sum():,.2f}")
-    c4.metric("Costo promedio (solo con costo > 0)",
-              f"${base.loc[base['Costo'] > 0, 'Costo'].mean():,.2f}" if tiene_costo else "N/D")
+    c1.metric("Average downtime (hours)", f"{base['Downtime (hours)'].mean():.1f}"
+              if base["Downtime (hours)"].notna().any() else "N/A")
+    c2.metric("Average downtime (days)", f"{base['Downtime (days)'].mean():.1f}"
+              if base["Downtime (days)"].notna().any() else "N/A")
+    c3.metric("Total recorded cost", f"${base['Cost'].sum():,.2f}")
+    c4.metric("Average cost (only cost > 0)",
+              f"${base.loc[base['Cost'] > 0, 'Cost'].mean():,.2f}" if tiene_costo else "N/A")
 
     col1, col2 = st.columns(2)
     with col1:
-        datos_horas = base[base["Tiempo de parada en horas"] > 0]
+        datos_horas = base[base["Downtime (hours)"] > 0]
         if not datos_horas.empty:
-            fig = px.histogram(datos_horas, x="Tiempo de parada en horas", nbins=30,
-                                title="Distribución del tiempo de parada (horas, > 0)")
+            fig = px.histogram(datos_horas, x="Downtime (hours)", nbins=30,
+                                title="Downtime distribution (hours, > 0)")
             st.plotly_chart(fig, width="stretch")
         else:
-            st.info("No hay tiempos de parada mayores a 0 con los filtros actuales.")
+            st.info("No downtime above 0 with the current filters.")
     with col2:
-        prom = base.groupby("Tipo de Mantenimiento")["Tiempo de parada en horas"].mean().reset_index()
-        prom = prom.dropna().sort_values("Tiempo de parada en horas", ascending=False)
+        prom = base.groupby("Maintenance type")["Downtime (hours)"].mean().reset_index()
+        prom = prom.dropna().sort_values("Downtime (hours)", ascending=False)
         if not prom.empty:
-            fig = px.bar(prom, x="Tiempo de parada en horas", y="Tipo de Mantenimiento", orientation="h",
-                         title="Promedio de horas de parada por Tipo de Mantenimiento")
+            fig = px.bar(prom, x="Downtime (hours)", y="Maintenance type", orientation="h",
+                         title="Average downtime hours by maintenance type")
             st.plotly_chart(fig, width="stretch")
 
-    st.subheader("Top 10 equipos con más tiempo de parada acumulado (horas)")
+    st.subheader("Top 10 equipment by accumulated downtime (hours)")
     top_parada = (
-        base.groupby("Equipo")["Tiempo de parada en horas"].sum()
+        base.groupby("Equipment")["Downtime (hours)"].sum()
         .sort_values(ascending=False).head(10).reset_index()
     )
-    if not top_parada.empty and top_parada["Tiempo de parada en horas"].sum() > 0:
-        fig = px.bar(top_parada, x="Tiempo de parada en horas", y="Equipo", orientation="h", text="Tiempo de parada en horas")
+    if not top_parada.empty and top_parada["Downtime (hours)"].sum() > 0:
+        fig = px.bar(top_parada, x="Downtime (hours)", y="Equipment", orientation="h", text="Downtime (hours)")
         fig.update_yaxes(categoryorder="total ascending")
         st.plotly_chart(fig, width="stretch")
     else:
-        st.info("No hay suficientes datos de tiempo de parada para este ranking.")
+        st.info("Not enough downtime data for this ranking.")
 
     st.divider()
     
-    st.subheader("📅 Distribución de Tiempos por Etapas del Mantenimiento")
-    st.caption("Frecuencia de órdenes agrupadas por rangos de días, junto a su promedio global.")
+    st.subheader("📅 Time distribution by maintenance stage")
+    st.caption("Order frequency grouped by day ranges, along with the overall average.")
 
-    datos_duracion = base.dropna(subset=["Duración real (días)", "Fecha programada de inicio"]).copy()
+    datos_duracion = base.dropna(subset=["Actual duration (days)", "Scheduled start"]).copy()
 
     if datos_duracion.empty:
-        st.info("No hay suficientes datos válidos de fechas para esta comparación con los filtros actuales.")
+        st.info("Not enough valid date data for this comparison with the current filters.")
     else:
         def clasificar_rangos_dias(dias):
             if pd.isna(dias) or dias < 0:
-                return "Sin dato"
+                return "No data"
             elif dias == 0:
-                return "Mismo día (0d)"
+                return "Same day (0d)"
             elif dias <= 3:
-                return "1 a 3 días"
+                return "1 to 3 days"
             elif dias <= 7:
-                return "4 a 7 días"
+                return "4 to 7 days"
             elif dias <= 15:
-                return "8 a 15 días"
+                return "8 to 15 days"
             else:
-                return "Más de 15 días"
+                return "More than 15 days"
 
-        orden_rangos = ["Mismo día (0d)", "1 a 3 días", "4 a 7 días", "8 a 15 días", "Más de 15 días", "Sin dato"]
-        datos_duracion["Rango Duración"] = datos_duracion["Duración real (días)"].apply(clasificar_rangos_dias)
+        orden_rangos = ["Same day (0d)", "1 to 3 days", "4 to 7 days", "8 to 15 days", "More than 15 days", "No data"]
+        datos_duracion["Duration range"] = datos_duracion["Actual duration (days)"].apply(clasificar_rangos_dias)
 
-        prom_duracion_dias = datos_duracion["Duración real (días)"].mean()
+        prom_duracion_dias = datos_duracion["Actual duration (days)"].mean()
         prom_duracion_str = f"{prom_duracion_dias:.1f}" if pd.notna(prom_duracion_dias) else "N/A"
 
         m1, m2 = st.columns([1, 2])
         with m1:
-            st.metric("Promedio Real de Ejecución", f"{prom_duracion_str} días")
-            st.caption("Días transcurridos promedio desde la fecha real de inicio hasta el fin de la orden.")
+            st.metric("Actual average execution time", f"{prom_duracion_str} days")
+            st.caption("Average days elapsed from the actual start date to the end of the order.")
             
         with m2:
-            distrib_dias = datos_duracion["Rango Duración"].value_counts().reindex(orden_rangos).dropna().reset_index()
-            distrib_dias.columns = ["Rango", "Órdenes"]
+            distrib_dias = datos_duracion["Duration range"].value_counts().reindex(orden_rangos).dropna().reset_index()
+            distrib_dias.columns = ["Range", "Orders"]
             
             fig_dist = px.bar(
-                distrib_dias, x="Rango", y="Órdenes", text="Órdenes",
-                title=f"Distribución de Órdenes por Días de Ejecución (Promedio: {prom_duracion_str} días)",
-                color="Rango"
+                distrib_dias, x="Range", y="Orders", text="Orders",
+                title=f"Orders by execution days (average: {prom_duracion_str} days)",
+                color="Range"
             )
             fig_dist.update_traces(textposition="outside")
             fig_dist.update_layout(showlegend=False, margin=dict(t=40))
             st.plotly_chart(fig_dist, width="stretch")
 
-        datos_duracion["Mes_periodo"] = datos_duracion["Fecha programada de inicio"].dt.to_period("M")
+        datos_duracion["Month_period"] = datos_duracion["Scheduled start"].dt.to_period("M")
         tendencia_duracion = (
-            datos_duracion.groupby("Mes_periodo")
-            .agg(**{"Duración real promedio (días)": ("Duración real (días)", "mean"),
-                     "Órdenes": ("Duración real (días)", "count")})
+            datos_duracion.groupby("Month_period")
+            .agg(**{"Average actual duration (days)": ("Actual duration (days)", "mean"),
+                     "Orders": ("Actual duration (days)", "count")})
             .reset_index()
         )
-        tendencia_duracion["Mes"] = tendencia_duracion["Mes_periodo"].astype(str)
-        tendencia_duracion = tendencia_duracion.sort_values("Mes_periodo")
+        tendencia_duracion["Month"] = tendencia_duracion["Month_period"].astype(str)
+        tendencia_duracion = tendencia_duracion.sort_values("Month_period")
 
         fig = px.line(
-            tendencia_duracion, x="Mes", y="Duración real promedio (días)", markers=True,
-            hover_data=["Órdenes"],
-            title="Promedio de días de ejecución por mes programado",
+            tendencia_duracion, x="Month", y="Average actual duration (days)", markers=True,
+            hover_data=["Orders"],
+            title="Average execution days by scheduled month",
         )
         st.plotly_chart(fig, width="stretch")
 
-        # COMPARATIVA EN BARRAS
+        # BAR CHART COMPARISON
         stats_duracion = (
-            datos_duracion.groupby("Tipo de Mantenimiento")["Duración real (días)"]
-            .agg(Promedio="mean", Mediana="median", Cantidad="count")
+            datos_duracion.groupby("Maintenance type")["Actual duration (days)"]
+            .agg(Mean="mean", Median="median", Count="count")
             .reset_index()
         )
         
         stats_duracion_largo = stats_duracion.melt(
-            id_vars=["Tipo de Mantenimiento", "Cantidad"],
-            value_vars=["Promedio", "Mediana"],
-            var_name="Métrica",
-            value_name="Días"
+            id_vars=["Maintenance type", "Count"],
+            value_vars=["Mean", "Median"],
+            var_name="Metric",
+            value_name="Days"
         )
 
         fig_bar_duracion = px.bar(
             stats_duracion_largo,
-            x="Tipo de Mantenimiento",
-            y="Días",
-            color="Métrica",
+            x="Maintenance type",
+            y="Days",
+            color="Metric",
             barmode="group",
-            hover_data=["Cantidad"],
-            title="Comparativa de Duración Real: Promedio vs. Mediana (en Días)",
+            hover_data=["Count"],
+            title="Actual duration: mean vs. median (days)",
             text_auto=".1f"
         )
         fig_bar_duracion.update_layout(
@@ -410,253 +465,253 @@ with tab_paradas:
         )
         st.plotly_chart(fig_bar_duracion, width="stretch")
 
-        casos_extremos = datos_duracion[datos_duracion["Duración real (días)"] > 30]
+        casos_extremos = datos_duracion[datos_duracion["Actual duration (days)"] > 30]
         if not casos_extremos.empty:
-            with st.expander(f"⚠️ {len(casos_extremos)} órdenes con duración inusualmente alta (más de 30 días)"):
-                cols_extremos = [c for c in ["Código", "Equipo", "Tipo de Mantenimiento",
-                                             "Fecha programada de inicio", "Duración real (días)"]
+            with st.expander(f"⚠️ {len(casos_extremos)} orders with an unusually long duration (more than 30 days)"):
+                cols_extremos = [c for c in ["Code", "Equipment", "Maintenance type",
+                                             "Scheduled start", "Actual duration (days)"]
                                   if c in casos_extremos.columns]
                 st.dataframe(
-                    casos_extremos[cols_extremos].sort_values("Duración real (días)", ascending=False),
+                    casos_extremos[cols_extremos].sort_values("Actual duration (days)", ascending=False),
                     width="stretch",
                 )
 
         comparacion = (
-            datos_duracion.dropna(subset=["Duración programada (días)"])
-            .groupby("Tipo de Mantenimiento")[["Duración programada (días)", "Duración real (días)"]]
+            datos_duracion.dropna(subset=["Scheduled duration (days)"])
+            .groupby("Maintenance type")[["Scheduled duration (days)", "Actual duration (days)"]]
             .mean().reset_index()
         )
         if not comparacion.empty:
             comparacion_largo = comparacion.melt(
-                id_vars="Tipo de Mantenimiento", var_name="Métrica", value_name="Días promedio"
+                id_vars="Maintenance type", var_name="Metric", value_name="Average days"
             )
             fig = px.bar(
-                comparacion_largo, x="Tipo de Mantenimiento", y="Días promedio", color="Métrica",
-                barmode="group", title="Duración programada vs. duración real (promedio en días, por tipo)",
+                comparacion_largo, x="Maintenance type", y="Average days", color="Metric",
+                barmode="group", title="Scheduled vs. actual duration (average days, by type)",
             )
             fig.update_layout(xaxis_tickangle=-45)
             st.plotly_chart(fig, width="stretch")
 
     st.divider()
-    st.subheader("🅰️ Tiempo real de paro vs. tiempo teórico de paro")
+    st.subheader("🅰️ Actual downtime vs. planned downtime")
     st.caption(
-        "'Real' es el tiempo de parada registrado. 'Teórico' es la duración planeada según "
-        "fechas programadas de inicio y fin (en horas)."
+        "'Actual' is the recorded downtime. 'Planned' is the duration planned from the "
+        "scheduled start and end dates (in hours)."
     )
 
-    datos_paro = base.dropna(subset=["Tiempo de parada en horas", "Duración teórica de paro (horas)"])
+    datos_paro = base.dropna(subset=["Downtime (hours)", "Planned downtime (hours)"])
     if datos_paro.empty:
-        st.info("No hay suficientes datos para comparar el paro real contra el teórico.")
+        st.info("Not enough data to compare actual against planned downtime.")
     else:
         comp_paro = (
-            datos_paro.groupby("Tipo de Mantenimiento")[
-                ["Tiempo de parada en horas", "Duración teórica de paro (horas)"]
+            datos_paro.groupby("Maintenance type")[
+                ["Downtime (hours)", "Planned downtime (hours)"]
             ].mean().reset_index()
         )
         comp_paro = comp_paro.rename(columns={
-            "Tiempo de parada en horas": "Paro real (horas)",
-            "Duración teórica de paro (horas)": "Paro teórico (horas)",
+            "Downtime (hours)": "Actual downtime (hours)",
+            "Planned downtime (hours)": "Planned downtime (hours)",
         })
         comp_paro_largo = comp_paro.melt(
-            id_vars="Tipo de Mantenimiento", var_name="Métrica", value_name="Horas promedio"
+            id_vars="Maintenance type", var_name="Metric", value_name="Average hours"
         )
         fig = px.bar(
-            comp_paro_largo, x="Tipo de Mantenimiento", y="Horas promedio", color="Métrica",
-            barmode="group", title="Paro real vs. paro teórico (promedio en horas, por tipo)",
+            comp_paro_largo, x="Maintenance type", y="Average hours", color="Metric",
+            barmode="group", title="Actual vs. planned downtime (average hours, by type)",
         )
         fig.update_layout(xaxis_tickangle=-45)
         st.plotly_chart(fig, width="stretch")
 
     st.divider()
-    st.subheader("📆 Cumplimiento del programa: ¿se respetó la fecha planeada?")
+    st.subheader("📆 Schedule compliance: was the planned date met?")
 
-    datos_desv = base.dropna(subset=["Desviación inicio (días)"])
+    datos_desv = base.dropna(subset=["Start deviation (days)"])
     if datos_desv.empty:
-        st.info("No hay suficientes datos válidos de fechas para calcular el cumplimiento.")
+        st.info("Not enough valid date data to compute compliance.")
     else:
-        a_tiempo = (datos_desv["Desviación inicio (días)"] <= 0).sum()
-        atrasadas = (datos_desv["Desviación inicio (días)"] > 0).sum()
+        a_tiempo = (datos_desv["Start deviation (days)"] <= 0).sum()
+        atrasadas = (datos_desv["Start deviation (days)"] > 0).sum()
 
         c1, c2 = st.columns(2)
-        c1.metric("Iniciaron a tiempo o antes", f"{a_tiempo:,}", f"{a_tiempo/len(datos_desv)*100:.0f}%")
-        c2.metric("Iniciaron con atraso", f"{atrasadas:,}", f"{atrasadas/len(datos_desv)*100:.0f}%")
+        c1.metric("Started on time or early", f"{a_tiempo:,}", f"{a_tiempo/len(datos_desv)*100:.0f}%")
+        c2.metric("Started late", f"{atrasadas:,}", f"{atrasadas/len(datos_desv)*100:.0f}%")
 
         fig = px.histogram(
-            datos_desv, x="Desviación inicio (días)", nbins=40,
-            title="Distribución de la desviación de inicio (días de atraso o adelanto)",
+            datos_desv, x="Start deviation (days)", nbins=40,
+            title="Start deviation distribution (days late or early)",
         )
         fig.add_vline(x=0, line_dash="dash", line_color="red",
-                       annotation_text="A tiempo", annotation_position="top")
+                       annotation_text="On time", annotation_position="top")
         st.plotly_chart(fig, width="stretch")
 
         prom_desv_tipo = (
-            datos_desv.groupby("Tipo de Mantenimiento")["Desviación inicio (días)"]
+            datos_desv.groupby("Maintenance type")["Start deviation (days)"]
             .mean().sort_values(ascending=False).reset_index()
         )
         fig = px.bar(
-            prom_desv_tipo, x="Desviación inicio (días)", y="Tipo de Mantenimiento", orientation="h",
-            title="Desviación promedio de inicio por Tipo de Mantenimiento (días)",
+            prom_desv_tipo, x="Start deviation (days)", y="Maintenance type", orientation="h",
+            title="Average start deviation by maintenance type (days)",
         )
         fig.add_vline(x=0, line_dash="dash", line_color="red")
         st.plotly_chart(fig, width="stretch")
 
-        st.subheader("Detalle: programado (inicio → fin) vs. real (inicio → fin)")
+        st.subheader("Detail: scheduled (start → end) vs. actual (start → end)")
         cols_detalle = [c for c in [
-            "Código", "Equipo", "Tipo de Mantenimiento",
-            "Fecha programada de inicio", "Fecha programada de fin",
-            "Fecha real de inicio", "Fecha real de fin",
-            "Desviación inicio (días)", "Desviación fin (días)",
+            "Code", "Equipment", "Maintenance type",
+            "Scheduled start", "Scheduled end",
+            "Actual start", "Actual end",
+            "Start deviation (days)", "End deviation (days)",
         ] if c in datos_desv.columns]
         st.dataframe(
-            datos_desv[cols_detalle].sort_values("Desviación inicio (días)", ascending=False),
+            datos_desv[cols_detalle].sort_values("Start deviation (days)", ascending=False),
             width="stretch",
         )
 
     if tiene_costo:
-        st.subheader("Órdenes con costo registrado (> 0)")
-        cols_costo = [c for c in ["Código", "Equipo", "Tipo de Mantenimiento", "Estado",
-                                   "Fecha programada de inicio", "Costo"] if c in base.columns]
+        st.subheader("Orders with a recorded cost (> 0)")
+        cols_costo = [c for c in ["Code", "Equipment", "Maintenance type", "Status",
+                                   "Scheduled start", "Cost"] if c in base.columns]
         st.dataframe(
-            base.loc[base["Costo"] > 0, cols_costo].sort_values("Costo", ascending=False),
+            base.loc[base["Cost"] > 0, cols_costo].sort_values("Cost", ascending=False),
             width="stretch",
         )
 
-# ===== TAB 3: POR TIPO DE MANTENIMIENTO =====
+# ===== TAB 3: BY MAINTENANCE TYPE =====
 with tab_tipo:
-    st.subheader("🛠️ Consulta por Tipo de Mantenimiento")
+    st.subheader("🛠️ Look up by maintenance type")
 
-    tipos_disponibles = sorted(df["Tipo de Mantenimiento"].dropna().unique().tolist())
-    tipo_sel = st.selectbox("Selecciona un tipo de mantenimiento", tipos_disponibles)
+    tipos_disponibles = sorted(df["Maintenance type"].dropna().unique().tolist())
+    tipo_sel = st.selectbox("Select a maintenance type", tipos_disponibles)
 
-    datos_tipo = df_f[df_f["Tipo de Mantenimiento"] == tipo_sel]
-    ejecutadas_tipo = datos_tipo[datos_tipo["Ejecutado"]]
+    datos_tipo = df_f[df_f["Maintenance type"] == tipo_sel]
+    ejecutadas_tipo = datos_tipo[datos_tipo["Executed"]]
 
     c1, c2, c3 = st.columns(3)
-    c1.metric("Total de órdenes", f"{len(datos_tipo):,}")
-    c2.metric("Promedio parada (horas)",
-              f"{ejecutadas_tipo['Tiempo de parada en horas'].mean():.1f}"
-              if ejecutadas_tipo["Tiempo de parada en horas"].notna().any() else "N/D")
-    c3.metric("Costo total registrado", f"${ejecutadas_tipo['Costo'].sum():,.2f}")
+    c1.metric("Total orders", f"{len(datos_tipo):,}")
+    c2.metric("Average downtime (hours)",
+              f"{ejecutadas_tipo['Downtime (hours)'].mean():.1f}"
+              if ejecutadas_tipo["Downtime (hours)"].notna().any() else "N/A")
+    c3.metric("Total recorded cost", f"${ejecutadas_tipo['Cost'].sum():,.2f}")
 
     if not datos_tipo.empty:
         col1, col2 = st.columns(2)
         with col1:
-            conteo = datos_tipo["Estado"].value_counts().reset_index()
-            conteo.columns = ["Estado", "Órdenes"]
-            fig = px.bar(conteo, x="Órdenes", y="Estado", orientation="h", title=f"Estados — {tipo_sel}")
+            conteo = datos_tipo["Status"].value_counts().reset_index()
+            conteo.columns = ["Status", "Orders"]
+            fig = px.bar(conteo, x="Orders", y="Status", orientation="h", title=f"Statuses — {tipo_sel}")
             fig.update_yaxes(categoryorder="total ascending")
             st.plotly_chart(fig, width="stretch")
         with col2:
-            conteo = datos_tipo["Equipo"].value_counts().head(10).reset_index()
-            conteo.columns = ["Equipo", "Órdenes"]
-            fig = px.bar(conteo, x="Órdenes", y="Equipo", orientation="h", title=f"Top 10 equipos — {tipo_sel}")
+            conteo = datos_tipo["Equipment"].value_counts().head(10).reset_index()
+            conteo.columns = ["Equipment", "Orders"]
+            fig = px.bar(conteo, x="Orders", y="Equipment", orientation="h", title=f"Top 10 equipment — {tipo_sel}")
             fig.update_yaxes(categoryorder="total ascending")
             st.plotly_chart(fig, width="stretch")
     else:
-        st.info("No hay órdenes registradas para este tipo con los filtros globales actuales.")
+        st.info("No orders recorded for this type with the current global filters.")
 
-# ===== TAB 4: POR EQUIPO =====
+# ===== TAB 4: BY EQUIPMENT =====
 with tab_equipo:
-    st.subheader("⚙️ Historial por Equipo")
+    st.subheader("⚙️ History by equipment")
 
-    # Muestra los 299 equipos sin importar los filtros de la barra lateral
-    equipos_todos = sorted(df["Equipo"].dropna().unique().tolist())
-    equipo_sel = st.selectbox("Selecciona un equipo", equipos_todos)
+    # Shows every piece of equipment regardless of the sidebar filters
+    equipos_todos = sorted(df["Equipment"].dropna().unique().tolist())
+    equipo_sel = st.selectbox("Select equipment", equipos_todos)
 
-    datos_eq = df_f[df_f["Equipo"] == equipo_sel]
-    ejecutadas_eq = datos_eq[datos_eq["Ejecutado"]]
+    datos_eq = df_f[df_f["Equipment"] == equipo_sel]
+    ejecutadas_eq = datos_eq[datos_eq["Executed"]]
 
     c1, c2, c3 = st.columns(3)
-    c1.metric("Total de órdenes (con filtros)", f"{len(datos_eq):,}")
-    c2.metric("Promedio parada (horas)",
-              f"{ejecutadas_eq['Tiempo de parada en horas'].mean():.1f}"
-              if ejecutadas_eq["Tiempo de parada en horas"].notna().any() else "N/D")
-    c3.metric("Costo total registrado", f"${ejecutadas_eq['Costo'].sum():,.2f}")
+    c1.metric("Total orders (filtered)", f"{len(datos_eq):,}")
+    c2.metric("Average downtime (hours)",
+              f"{ejecutadas_eq['Downtime (hours)'].mean():.1f}"
+              if ejecutadas_eq["Downtime (hours)"].notna().any() else "N/A")
+    c3.metric("Total recorded cost", f"${ejecutadas_eq['Cost'].sum():,.2f}")
 
     if not datos_eq.empty:
-        conteo = datos_eq["Tipo de Mantenimiento"].value_counts().reset_index()
-        conteo.columns = ["Tipo de Mantenimiento", "Órdenes"]
-        fig = px.bar(conteo, x="Órdenes", y="Tipo de Mantenimiento", orientation="h",
-                     title=f"Tipos de mantenimiento — {equipo_sel}")
+        conteo = datos_eq["Maintenance type"].value_counts().reset_index()
+        conteo.columns = ["Maintenance type", "Orders"]
+        fig = px.bar(conteo, x="Orders", y="Maintenance type", orientation="h",
+                     title=f"Maintenance types — {equipo_sel}")
         fig.update_yaxes(categoryorder="total ascending")
         st.plotly_chart(fig, width="stretch")
 
-        st.subheader("Historial de órdenes")
-        cols_hist = [c for c in ["Código", "Nombre del mantenimiento", "Tipo de Mantenimiento", "Estado",
-                                  "Fecha programada de inicio", "Fecha real de inicio",
-                                  "Tiempo de parada en horas", "Costo"] if c in datos_eq.columns]
+        st.subheader("Order history")
+        cols_hist = [c for c in ["Code", "Maintenance name", "Maintenance type", "Status",
+                                  "Scheduled start", "Actual start",
+                                  "Downtime (hours)", "Cost"] if c in datos_eq.columns]
         st.dataframe(
-            datos_eq[cols_hist].sort_values("Fecha programada de inicio", ascending=False),
+            datos_eq[cols_hist].sort_values("Scheduled start", ascending=False),
             width="stretch",
         )
     else:
-        st.info("No existen órdenes asociadas a este equipo para el rango de filtros seleccionado.")
+        st.info("There are no orders for this equipment in the selected filter range.")
 
-# ===== TAB 5: FRECUENCIA DE FALLOS =====
+# ===== TAB 5: FAILURE FREQUENCY =====
 with tab_fallos:
-    st.subheader("🚨 Frecuencia de fallos por equipo")
+    st.subheader("🚨 Failure frequency by equipment")
     st.caption(
-        "Se consideran 'fallas' las órdenes de mantenimiento correctivo y reparaciones "
-        "temporales. La frecuencia se calcula con la fecha reportada o programada."
+        "Corrective maintenance orders and temporary repairs are counted as 'failures'. "
+        "Frequency is computed from the reported or scheduled date."
     )
 
     TIPOS_FALLA = [
-        "Mantenimiento Correctivo Electromecanico",
-        "Mantenimiento Correctivo Operativo",
-        "Mantenimiento Correctivo Suministro",
-        "Reparación Temporal",
+        "Electromechanical corrective maintenance",
+        "Operational corrective maintenance",
+        "Supply corrective maintenance",
+        "Temporary repair",
     ]
-    tipos_falla_presentes = [t for t in TIPOS_FALLA if t in df_f["Tipo de Mantenimiento"].unique()]
+    tipos_falla_presentes = [t for t in TIPOS_FALLA if t in df_f["Maintenance type"].unique()]
 
-    fallos = df_f[df_f["Tipo de Mantenimiento"].isin(tipos_falla_presentes)].copy()
+    fallos = df_f[df_f["Maintenance type"].isin(tipos_falla_presentes)].copy()
 
     if fallos.empty:
-        st.info("No hay órdenes de tipo correctivo/reparación con los filtros actuales.")
+        st.info("No corrective/repair orders with the current filters.")
     else:
         c1, c2, c3 = st.columns(3)
-        c1.metric("Total de fallas reportadas", f"{len(fallos):,}")
-        c2.metric("Equipos distintos con fallas", f"{fallos['Equipo'].nunique():,}")
-        c3.metric("Promedio de fallas por equipo", f"{len(fallos)/fallos['Equipo'].nunique():.1f}")
+        c1.metric("Total reported failures", f"{len(fallos):,}")
+        c2.metric("Distinct equipment with failures", f"{fallos['Equipment'].nunique():,}")
+        c3.metric("Average failures per equipment", f"{len(fallos)/fallos['Equipment'].nunique():.1f}")
 
-        st.subheader("Equipos con más fallas reportadas")
-        top_fallas_equipo = fallos["Equipo"].value_counts().head(10).reset_index()
-        top_fallas_equipo.columns = ["Equipo", "Fallas"]
-        fig = px.bar(top_fallas_equipo, x="Fallas", y="Equipo", orientation="h", text="Fallas",
-                     title="Top 10 equipos con más fallas registradas")
+        st.subheader("Equipment with the most reported failures")
+        top_fallas_equipo = fallos["Equipment"].value_counts().head(10).reset_index()
+        top_fallas_equipo.columns = ["Equipment", "Failures"]
+        fig = px.bar(top_fallas_equipo, x="Failures", y="Equipment", orientation="h", text="Failures",
+                     title="Top 10 equipment by recorded failures")
         fig.update_yaxes(categoryorder="total ascending")
         st.plotly_chart(fig, width="stretch")
 
         def dias_entre_fallas(grupo):
-            fechas = grupo["Fecha programada de inicio"].dropna().sort_values()
+            fechas = grupo["Scheduled start"].dropna().sort_values()
             if len(fechas) < 2:
-                return pd.Series({"promedio": pd.NA, "maximo": pd.NA, "minimo": pd.NA})
+                return pd.Series({"mean": pd.NA, "max": pd.NA, "min": pd.NA})
             diffs = fechas.diff().dropna().dt.days
-            return pd.Series({"promedio": diffs.mean(), "maximo": diffs.max(), "minimo": diffs.min()})
+            return pd.Series({"mean": diffs.mean(), "max": diffs.max(), "min": diffs.min()})
 
-        conteo_por_equipo = fallos["Equipo"].value_counts()
+        conteo_por_equipo = fallos["Equipment"].value_counts()
         equipos_recurrentes = conteo_por_equipo[conteo_por_equipo >= 3].index
 
         frecuencia = (
-            fallos[fallos["Equipo"].isin(equipos_recurrentes)]
-            .groupby("Equipo").apply(dias_entre_fallas)
-            .dropna().sort_values("promedio")
+            fallos[fallos["Equipment"].isin(equipos_recurrentes)]
+            .groupby("Equipment").apply(dias_entre_fallas)
+            .dropna().sort_values("mean")
         )
 
         if frecuencia.empty:
-            st.info("No hay suficientes equipos con 3 o más fallas para calcular una frecuencia confiable.")
+            st.info("Not enough equipment with 3 or more failures to compute a reliable frequency.")
         else:
-            st.subheader("¿Cada cuánto falla cada equipo? (equipos con 3+ fallas)")
+            st.subheader("How often does each piece of equipment fail? (3+ failures)")
 
             tabla_frecuencia = frecuencia.reset_index()
-            tabla_frecuencia.columns = ["Equipo", "Días promedio entre fallas",
-                                         "Máximo de días entre fallas", "Mínimo de días entre fallas"]
-            tabla_frecuencia["Total de fallas"] = tabla_frecuencia["Equipo"].map(conteo_por_equipo)
-            tabla_frecuencia["Días promedio entre fallas"] = tabla_frecuencia["Días promedio entre fallas"].round(1)
+            tabla_frecuencia.columns = ["Equipment", "Average days between failures",
+                                         "Max days between failures", "Min days between failures"]
+            tabla_frecuencia["Total failures"] = tabla_frecuencia["Equipment"].map(conteo_por_equipo)
+            tabla_frecuencia["Average days between failures"] = tabla_frecuencia["Average days between failures"].round(1)
 
             fig = px.bar(
-                tabla_frecuencia.head(10), x="Días promedio entre fallas", y="Equipo", orientation="h",
-                text="Días promedio entre fallas",
-                title="Top 10 equipos que fallan con más frecuencia (menos días entre fallas)",
+                tabla_frecuencia.head(10), x="Average days between failures", y="Equipment", orientation="h",
+                text="Average days between failures",
+                title="Top 10 equipment that fail most often (fewest days between failures)",
             )
             fig.update_yaxes(categoryorder="total ascending")
             st.plotly_chart(fig, width="stretch")
@@ -664,127 +719,127 @@ with tab_fallos:
             st.dataframe(tabla_frecuencia, width="stretch")
 
     # -------------------------------------------------------------
-    # SECCIÓN DETALLADA DE BÚSQUEDA POR EQUIPO (Sub-pestañas)
+    # DETAILED LOOKUP BY EQUIPMENT (sub-tabs)
     # -------------------------------------------------------------
     st.divider()
-    st.subheader("🔍 Consultar Historial Individual por Equipo")
+    st.subheader("🔍 Individual history by equipment")
 
     subtab_corr, subtab_prev = st.tabs([
-        "🚨 Mantenimiento Correctivo y Fallas", 
-        "📅 Mantenimiento Preventivo y Control"
+        "🚨 Corrective maintenance and failures", 
+        "📅 Preventive maintenance and control"
     ])
 
-    # 1. Búsqueda de Correctivos
+    # 1. Corrective lookup
     with subtab_corr:
-        df_corr_global = df[df["Tipo de Mantenimiento"].isin(TIPOS_FALLA)].copy()
-        df_corr_filtrado = df_f[df_f["Tipo de Mantenimiento"].isin(TIPOS_FALLA)].copy()
+        df_corr_global = df[df["Maintenance type"].isin(TIPOS_FALLA)].copy()
+        df_corr_filtrado = df_f[df_f["Maintenance type"].isin(TIPOS_FALLA)].copy()
 
-        equipos_corr_todos = sorted(df_corr_global["Equipo"].dropna().unique().tolist())
+        equipos_corr_todos = sorted(df_corr_global["Equipment"].dropna().unique().tolist())
         equipo_corr_sel = st.selectbox(
-            "Selecciona un equipo para analizar sus fallas registradas:",
+            "Select equipment to analyze its recorded failures:",
             equipos_corr_todos,
             key="sel_corr_eq"
         )
 
-        datos_corr_eq = df_corr_filtrado[df_corr_filtrado["Equipo"] == equipo_corr_sel]
-        ejecutadas_corr_eq = datos_corr_eq[datos_corr_eq["Ejecutado"]]
+        datos_corr_eq = df_corr_filtrado[df_corr_filtrado["Equipment"] == equipo_corr_sel]
+        ejecutadas_corr_eq = datos_corr_eq[datos_corr_eq["Executed"]]
 
-        fechas_corr = datos_corr_eq["Fecha programada de inicio"].dropna().sort_values()
+        fechas_corr = datos_corr_eq["Scheduled start"].dropna().sort_values()
         if len(fechas_corr) >= 2:
             dias_entre = fechas_corr.diff().dropna().dt.days.mean()
-            dias_str = f"{dias_entre:.1f} días"
+            dias_str = f"{dias_entre:.1f} days"
         else:
-            dias_str = "Insuficientes datos (<2 fallas)"
+            dias_str = "Not enough data (<2 failures)"
 
         q1, q2, q3, q4 = st.columns(4)
-        q1.metric("Cantidad de Fallas", f"{len(datos_corr_eq):,}")
-        q2.metric("Horas Paro por Fallas", f"{ejecutadas_corr_eq['Tiempo de parada en horas'].sum():,.1f} hrs")
-        q3.metric("Costo Acumulado", f"${ejecutadas_corr_eq['Costo'].sum():,.2f}")
-        q4.metric("Días Promedio entre Fallas", dias_str)
+        q1.metric("Number of failures", f"{len(datos_corr_eq):,}")
+        q2.metric("Downtime hours from failures", f"{ejecutadas_corr_eq['Downtime (hours)'].sum():,.1f} hrs")
+        q3.metric("Accumulated cost", f"${ejecutadas_corr_eq['Cost'].sum():,.2f}")
+        q4.metric("Average days between failures", dias_str)
 
         if not datos_corr_eq.empty:
             col_c1, col_c2 = st.columns([1, 1])
             with col_c1:
-                conteo_corr_tipo = datos_corr_eq["Tipo de Mantenimiento"].value_counts().reset_index()
-                conteo_corr_tipo.columns = ["Tipo de Correctivo", "Cantidad"]
+                conteo_corr_tipo = datos_corr_eq["Maintenance type"].value_counts().reset_index()
+                conteo_corr_tipo.columns = ["Corrective type", "Count"]
                 fig_pie_corr = px.pie(
-                    conteo_corr_tipo, names="Tipo de Correctivo", values="Cantidad", hole=0.4,
-                    title=f"Tipos de fallas en: {equipo_corr_sel}"
+                    conteo_corr_tipo, names="Corrective type", values="Count", hole=0.4,
+                    title=f"Failure types for: {equipo_corr_sel}"
                 )
                 st.plotly_chart(fig_pie_corr, width="stretch")
 
             with col_c2:
-                st.markdown(f"**Detalle de Fallas de {equipo_corr_sel}**")
-                cols_corr_eq = [c for c in ["Código", "Nombre del mantenimiento", "Tipo de Mantenimiento", "Estado",
-                                            "Fecha programada de inicio", "Tiempo de parada en horas", "Costo"]
+                st.markdown(f"**Failure detail for {equipo_corr_sel}**")
+                cols_corr_eq = [c for c in ["Code", "Maintenance name", "Maintenance type", "Status",
+                                            "Scheduled start", "Downtime (hours)", "Cost"]
                                 if c in datos_corr_eq.columns]
                 st.dataframe(
-                    datos_corr_eq[cols_corr_eq].sort_values("Fecha programada de inicio", ascending=False),
+                    datos_corr_eq[cols_corr_eq].sort_values("Scheduled start", ascending=False),
                     width="stretch",
                     height=250
                 )
         else:
-            st.info(f"ℹ️ El equipo **{equipo_corr_sel}** no registra fallas correctivas en el rango de filtros seleccionado.")
+            st.info(f"ℹ️ **{equipo_corr_sel}** has no corrective failures in the selected filter range.")
 
-    # 2. Búsqueda de Preventivos (Aquí aparecen los HTST)
+    # 2. Preventive lookup (HTST pasteurizers show up here)
     with subtab_prev:
         TIPOS_PREVENTIVOS = [
-            "Mantenimiento Preventivo Planificado",
-            "Verificación",
-            "Mantenimiento Preventivo Paleativo",
-            "Calibración",
-            "Mantenimiento Instalación",
+            "Planned preventive maintenance",
+            "Verification",
+            "Palliative preventive maintenance",
+            "Calibration",
+            "Installation maintenance",
         ]
 
-        df_prev_global = df[df["Tipo de Mantenimiento"].isin(TIPOS_PREVENTIVOS)].copy()
-        df_prev_filtrado = df_f[df_f["Tipo de Mantenimiento"].isin(TIPOS_PREVENTIVOS)].copy()
+        df_prev_global = df[df["Maintenance type"].isin(TIPOS_PREVENTIVOS)].copy()
+        df_prev_filtrado = df_f[df_f["Maintenance type"].isin(TIPOS_PREVENTIVOS)].copy()
 
-        equipos_prev_todos = sorted(df_prev_global["Equipo"].dropna().unique().tolist())
+        equipos_prev_todos = sorted(df_prev_global["Equipment"].dropna().unique().tolist())
         equipo_prev_sel = st.selectbox(
-            "Selecciona un equipo para analizar sus preventivos/verificaciones:",
+            "Select equipment to analyze its preventive orders/verifications:",
             equipos_prev_todos,
             key="sel_prev_eq"
         )
 
-        datos_prev_eq = df_prev_filtrado[df_prev_filtrado["Equipo"] == equipo_prev_sel]
-        ejecutadas_prev_eq = datos_prev_eq[datos_prev_eq["Ejecutado"]]
+        datos_prev_eq = df_prev_filtrado[df_prev_filtrado["Equipment"] == equipo_prev_sel]
+        ejecutadas_prev_eq = datos_prev_eq[datos_prev_eq["Executed"]]
 
         p1, p2, p3 = st.columns(3)
-        p1.metric("Órdenes Programadas", f"{len(datos_prev_eq):,}")
-        p2.metric("Horas Paro Planificadas/Reales", f"{ejecutadas_prev_eq['Tiempo de parada en horas'].sum():,.1f} hrs")
-        p3.metric("Costo de Mantenimiento Prev.", f"${ejecutadas_prev_eq['Costo'].sum():,.2f}")
+        p1.metric("Scheduled orders", f"{len(datos_prev_eq):,}")
+        p2.metric("Planned/actual downtime hours", f"{ejecutadas_prev_eq['Downtime (hours)'].sum():,.1f} hrs")
+        p3.metric("Preventive maintenance cost", f"${ejecutadas_prev_eq['Cost'].sum():,.2f}")
 
         if not datos_prev_eq.empty:
             col_p1, col_p2 = st.columns([1, 1])
             with col_p1:
-                conteo_prev_tipo = datos_prev_eq["Tipo de Mantenimiento"].value_counts().reset_index()
-                conteo_prev_tipo.columns = ["Tipo de Mantenimiento", "Cantidad"]
+                conteo_prev_tipo = datos_prev_eq["Maintenance type"].value_counts().reset_index()
+                conteo_prev_tipo.columns = ["Maintenance type", "Count"]
                 fig_pie_prev = px.pie(
-                    conteo_prev_tipo, names="Tipo de Mantenimiento", values="Cantidad", hole=0.4,
-                    title=f"Mantenimiento preventivo en: {equipo_prev_sel}"
+                    conteo_prev_tipo, names="Maintenance type", values="Count", hole=0.4,
+                    title=f"Preventive maintenance for: {equipo_prev_sel}"
                 )
                 st.plotly_chart(fig_pie_prev, width="stretch")
 
             with col_p2:
-                st.markdown(f"**Historial de Preventivos de {equipo_prev_sel}**")
-                cols_prev_eq = [c for c in ["Código", "Nombre del mantenimiento", "Tipo de Mantenimiento", "Estado",
-                                            "Fecha programada de inicio", "Fecha real de inicio", "Costo"]
+                st.markdown(f"**Preventive history for {equipo_prev_sel}**")
+                cols_prev_eq = [c for c in ["Code", "Maintenance name", "Maintenance type", "Status",
+                                            "Scheduled start", "Actual start", "Cost"]
                                 if c in datos_prev_eq.columns]
                 st.dataframe(
-                    datos_prev_eq[cols_prev_eq].sort_values("Fecha programada de inicio", ascending=False),
+                    datos_prev_eq[cols_prev_eq].sort_values("Scheduled start", ascending=False),
                     width="stretch",
                     height=250
                 )
         else:
-            st.info(f"ℹ️ El equipo **{equipo_prev_sel}** no registra órdenes preventivas en el rango seleccionado.")
+            st.info(f"ℹ️ **{equipo_prev_sel}** has no preventive orders in the selected range.")
 
-# ===== TAB 6: DATOS =====
+# ===== TAB 6: DATA =====
 with tab_datos:
-    st.subheader("Datos filtrados (a nivel de orden)")
+    st.subheader("Filtered data (order level)")
     st.dataframe(df_f, width="stretch")
     st.download_button(
-        "⬇️ Descargar datos filtrados (CSV)",
+        "⬇️ Download filtered data (CSV)",
         df_f.to_csv(index=False).encode("utf-8-sig"),
-        file_name="mantenimiento_filtrado.csv",
+        file_name="maintenance_filtered.csv",
         mime="text/csv",
     )
