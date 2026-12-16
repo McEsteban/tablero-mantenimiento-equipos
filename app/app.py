@@ -176,7 +176,7 @@ if df.empty:
     st.stop()
 
 st.info(
-    "ℹ️ **About 'Actual start':** the source file almost always has a value, "
+"**About 'Actual start':** the source file almost always has a value, "
     "even for Overdue or Scheduled orders. That is why downtime and costs in "
     "this panel are computed only on orders with an **executed** status (Approved or "
     "Executed, not approved), unless you turn on the option to include all of them.",
